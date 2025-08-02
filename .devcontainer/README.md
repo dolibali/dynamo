@@ -63,7 +63,7 @@ You have two options for building the development container image:
 
 5. Build the dev image (using the SHA you found in step 3):
    ```bash
-   .devcontainer/build-dev-image.sh gitlab-master.nvidia.com:5005/dl/ai-dynamo/dynamo:e61f1c8a40dafa7780d4983e545cc1eb09e9d2ee-29598585-vllm-amd64
+   .devcontainer/devify-image.sh gitlab-master.nvidia.com:5005/dl/ai-dynamo/dynamo:e61f1c8a40dafa7780d4983e545cc1eb09e9d2ee-29598585-vllm-amd64
    ```
 
    This creates a development image called `dynamo:latest-vllm-local-dev`

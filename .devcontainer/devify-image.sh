@@ -7,8 +7,8 @@
 # The resulting image will be tagged with a '-dev' suffix.
 # The development image will include tools such as cargo, uv, and maturin for building and managing Rust and Python components.
 #
-# Usage: ./build-dev-image.sh [OPTIONS] <ci-image-name>
-# Example: ./build-dev-image.sh gitlab-master.nvidia.com:5005/dl/ai-dynamo/dynamo:66231cf0977716a60dc082c344f7e81a245929f3-32632154-vllm-amd64
+# Usage: ./devify-image.sh [OPTIONS] <ci-image-name>
+# Example: ./devify-image.sh gitlab-master.nvidia.com:5005/dl/ai-dynamo/dynamo:66231cf0977716a60dc082c344f7e81a245929f3-32632154-vllm-amd64
 # Result: Creates dynamo:latest-vllm-dev
 
 set -euo pipefail
@@ -172,7 +172,7 @@ RUN echo "ubuntu ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/ubuntu && \\
 
 # Copy and chmod. Run as the normal uid/gid of the user (not ubuntu) to make sure
 # the permissions are the same between the host and the container.
-COPY $SCRIPT_DIR/_build-dev-image-helper.sh /tmp/install-dev-tools.sh
+COPY $SCRIPT_DIR/.devify-image-helper.sh /tmp/install-dev-tools.sh
 RUN chmod +x /tmp/install-dev-tools.sh && RUST_VERSION=$RUST_VERSION UID=$(id -u) GID=$(id -g) /tmp/install-dev-tools.sh
 
 # Set up development environment
