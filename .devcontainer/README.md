@@ -24,9 +24,9 @@ limitations under the License.
 Before you begin, ensure you have the following installed:
 
 - [Docker](https://docs.docker.com/get-started/get-docker/) installed and configured on your host system
-- IDEs: Both VS Code and Cursor have Dev Containers extensions
-- Appropriate NVIDIA drivers (compatible with CUDA 12.8)
-- For models that require authentication, set your Hugging Face token env var `HF_TOKEN` in your local startup (.bashrc, .zshrc or .profile file). Many models do not require this token.
+- IDEs: Use either the VS Code or Cursor. Both have Dev Containers extensions
+- Appropriate NVIDIA drivers (compatible with CUDA 12.8+)
+- For models that require authentication, set your Hugging Face token env var `HF_TOKEN` in your local startup (.bashrc, .zshrc or .profile file). Many public models do not require this token.
 
 ## Quick Start Guide
 
@@ -36,37 +36,36 @@ Follow these steps to get your NVIDIA Dynamo development environment up and runn
 
 You have two options for building the development container image:
 
-**Option A: Build from scratch from the source**
-- This is a reliable method
-- This will take quite a while because it needs to download and install all the dependencies from scratch.
+**Option A: Build `dynamo:latest-vllm-local-dev` from scratch from the source**
+- This is a very reliable method
+- This will take more time because it needs to download and install all the dependencies from scratch.
 - Note that currently, `local-dev` is only implemented for --framework VLLM
 
 ```bash
 ./container/build.sh --target local-dev
 ```
 
-**Option B: Fast Build (Experimental)**
-- Uses pre-built CI images from a Docker registry
-- Generally much faster
+**Option B: "Devify" an existing runtime image (Experimental)**
+- Re-uses a pre-built image from your Docker registry (e.g. CI) and adds development tools layer on top
+- Faster than building from scratch
 
 1. Find your current Git SHA:
    ```bash
    git rev-parse HEAD
    ```
 
-2. Search the Docker registry:
-   For example, it may be: https://gitlab-master.nvidia.com/dl/ai-dynamo/dynamo/container_registry/85325
+2. Go to your registry website. For example: https://gitlab-master.nvidia.com/dl/ai-dynamo/dynamo/container_registry/85325
 
-3. Find your image by putting in the SHA (for example, `e61f1c8a40dafa7780d4983e545cc1eb09e9d2ee`)
+3. Find your image by querying the SHA (for example, `XYZ123`)
 
-4. Copy the full container URL: Hover over the clipboard icon to get the complete URL (e.g., `gitlab-master.nvidia.com:5005/dl/ai-dynamo/dynamo:e61f1c8a40dafa7780d4983e545cc1eb09e9d2ee-29598585-vllm-amd64`)
+4. Hover over the clipboard icon and copy the complete URL (e.g., `gitlab-master.nvidia.com:5005/dl/ai-dynamo/dynamo:XYZ123-29598585-vllm-amd64`)
 
-5. Build the dev image (using the SHA you found in step 3):
+5. Build the dev image:
    ```bash
-   .devcontainer/devify-image.sh gitlab-master.nvidia.com:5005/dl/ai-dynamo/dynamo:e61f1c8a40dafa7780d4983e545cc1eb09e9d2ee-29598585-vllm-amd64
+   .devcontainer/devify-image.sh gitlab-master.nvidia.com:5005/dl/ai-dynamo/dynamo:XYZ123-29598585-vllm-amd64
    ```
 
-   This creates a development image called `dynamo:latest-vllm-local-dev`
+   The `devify-image.sh` script creates a development image called `dynamo:latest-vllm-local-dev`
 
 ### Step 2: Install Dev Containers Extension
 
@@ -112,7 +111,7 @@ If you make changes to Rust code and want to compile, use [cargo build](https://
 cd /home/ubuntu/dynamo && cargo build --locked --profile dev
 ```
 
-Note that the cargo target directory is defined in devcontainer.json in `rust-analyzer.cargo.targetDir`, which should be `/home/ubuntu/dynamo/.build/target`. You can verify this by typing:
+Verify that builds are in the pre-defined `dynamo/.build/target` and not `dynamo/workspace`:
 ```bash
 $ cargo metadata --format-version=1 | jq -r '.target_directory'
 /home/ubuntu/dynamo/.build/target
@@ -245,11 +244,80 @@ This fixes ownership when files are created with different user IDs between the 
 
 If you encounter build errors or strange compilation issues, try running `cargo clean` to clear the build cache and rebuild from scratch.
 
-If `cargo clean` doesn't resolve the issue, you can manually remove the build directory outside the container:
+If `cargo clean` doesn't resolve the issue, it is possible that some of the files were created by root (using the `run.sh` script). You can manually remove the build target by going to your host (outside the container), and remove the target:
 
 ```bash
-# Replace <user> with your actual username
 sudo rm -rf $HOME/dynamo/.build/target
 ```
 
-This forces a complete rebuild of all Rust artifacts.
+### Devcontainer Changes Not Being Picked Up
+
+If you've made changes to `devcontainer.json`, `post-create.sh`, or other devcontainer-related files but they're not being applied when you rebuild the container, the changes may be cached.
+
+**Solution: Force Devcontainer Rebuild**
+
+1. **Rebuild Container (Recommended):**
+   In VS Code or Cursor Command Palette (Ctrl+Shift+P):
+   *Dev Containers: Rebuild Container*
+
+2. **If that doesn't work, rebuild without cache:**
+   In VS Code or Cursor Command Palette (Ctrl+Shift+P):
+   *Dev Containers: Rebuild Without Cache and Reopen Container*
+
+3. **For persistent issues, manually remove the devcontainer image:**
+   ```bash
+   # List devcontainer images
+   docker images | grep devcontainer
+
+   # And remove all VS Code devcontainer images (more thorough)
+   docker images | grep "^vsc-" | awk '{print $3}' | xargs docker rmi
+
+   # Then rebuild in VS Code
+   Dev Containers: Rebuild Container
+   ```
+
+**Note:** The "Rebuild Container Without Cache and Reopen Container" option is the most thorough and will ensure all your changes are applied, but it takes longer as it rebuilds everything from scratch.
+
+### Container Starts But Immediately Stops
+
+If you see errors like "container is not running" or "An error occurred setting up the container" in the devcontainer logs, the container is starting but then crashing immediately.
+
+**Common Causes and Solutions:**
+
+1. **Missing base image:**
+   ```bash
+   # Check if the required image exists
+   docker images | grep dynamo
+
+   # If missing, build the dev image first
+   cd .devcontainer
+   ./build-dev-image.sh <ci-image-name>
+   ```
+
+2. **Container startup failure:**
+   ```bash
+   # Check container logs for the specific error
+   docker logs <container-id>
+
+   # Or check all recent containers
+   docker ps -a --filter "label=devcontainer.local_folder=$(pwd)"
+   ```
+
+3. **Resource issues:**
+   ```bash
+   # Check available system resources
+   free -h
+   df -h
+
+   # Restart Docker daemon if needed
+   sudo systemctl restart docker
+   ```
+
+4. **Clean slate approach:**
+   ```bash
+   # Remove all related containers and images
+   docker ps -a --filter "label=devcontainer.local_folder=$(pwd)" -q | xargs docker rm -f
+   docker images | grep "^vsc-" | awk '{print $3}' | xargs docker rmi
+   ```
+  Then rebuild without cache. In VS Code or Cursor command:
+  *Dev Containers: Rebuild Without Cache and Reopen in Container*

@@ -37,9 +37,11 @@ else
     echo "No site-packages directory found"
 fi
 
-# Function to add PATH to .bashrc
+# Function to add PATH to .bashrc if not already in PATH
 add_to_bashrc() {
     local path_entry="$1"
+
+    # Add to .bashrc if not already present
     echo "export PATH=\"$path_entry:\$PATH\"" >> /home/ubuntu/.bashrc
     echo "Added $path_entry to .bashrc"
 }
@@ -67,14 +69,9 @@ install_rust() {
     echo "Rust and Cargo installed successfully"
 }
 
-# Function to install maturin
-install_maturin() {
-    echo "Installing maturin..."
-    # maturin: Tool for building Python packages with Rust code
-    # patchelf: Dependency for handling shared library dependencies
-    uv pip install maturin[patchelf]
-    echo "maturin installed successfully"
-}
+export CARGO_TARGET_DIR=$HOME/dynamo/.build/target
+mkdir -p $CARGO_TARGET_DIR
+echo "export CARGO_TARGET_DIR=$CARGO_TARGET_DIR" >> ~/.bashrc
 
 # Check for existing cargo installation
 if command -v cargo &> /dev/null; then
@@ -113,12 +110,18 @@ else
     add_to_bashrc "/usr/local/cargo/bin"
 fi
 
+# Install Rust development tools
+echo "Installing Rust development tools..."
+cargo install --locked cargo-deny cargo-audit
+
 # Check for existing maturin installation
 if command -v maturin &> /dev/null || [ -f "/opt/dynamo/venv/bin/maturin" ]; then
     echo "Found existing maturin installation"
 else
     echo "No existing maturin installation found, installing maturin..."
-    install_maturin
+    # maturin: Tool for building Python packages with Rust code
+    # patchelf: Dependency for handling shared library dependencies
+    uv pip install maturin[patchelf]
 fi
 # Always add /opt/dynamo/venv/bin to .bashrc
 add_to_bashrc "/opt/dynamo/venv/bin"

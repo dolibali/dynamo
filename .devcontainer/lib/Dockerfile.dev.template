@@ -1,0 +1,81 @@
+# NVIDIA Dynamo Development Container Dockerfile Template
+#
+# This template is used by devify-image.sh to convert CI images into development
+# containers. It adds development tools, Rust toolchain, Python environment,
+# and user setup to enable local development workflows.
+#
+# Template Variables:
+#   ${CI_BASE_IMAGE}    - Base CI image to convert (e.g., from GitLab registry)
+#   ${SCRIPT_DIR}       - Directory containing this template and helper scripts
+#   ${RUST_VERSION}     - Rust version to install (extracted from Dockerfile.vllm)
+#   ${UID}              - User ID for file ownership (from host user)
+#   ${GID}              - Group ID for file ownership (from host user)
+
+FROM ${CI_BASE_IMAGE}
+
+# Environment variables for development
+ENV DEBIAN_FRONTEND=noninteractive \
+    TERM=xterm-256color \
+    LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8
+
+# Create ubuntu user and configure sudo access
+RUN if ! id ubuntu > /dev/null 2>&1; then \
+        useradd -m -s /bin/bash -u 1000 ubuntu; \
+    fi
+
+# Install uv package manager
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+
+# Install development tools and dependencies
+RUN apt-get update -y && \
+    DEBIAN_FRONTEND=noninteractive \
+    apt-get install -y --no-install-recommends \
+        # Core system tools \
+        sudo \
+        file \
+        less \
+        unzip \
+        # Version control \
+        git \
+        # Network and HTTP tools \
+        curl \
+        iputils-ping \
+        wget \
+        netcat-traditional \
+        nmap \
+        # JSON and data processing \
+        jq \
+        # Rust/C++ development dependencies \
+        clang \
+        libclang-dev \
+        protobuf-compiler \
+        # File system and navigation tools \
+        tree \
+        bat \
+        eza \
+        # System monitoring \
+        htop \
+        # Text editor \
+        vim \
+        && rm -rf /var/lib/apt/lists/* \
+        && apt-get clean
+
+# Configure sudo for ubuntu user (no password required). Need sudo.
+RUN echo "ubuntu ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/ubuntu && \
+chmod 440 /etc/sudoers.d/ubuntu && \
+mkdir -p /home/ubuntu/.cache/pre-commit /home/ubuntu/.local/bin && \
+chown -R ubuntu:ubuntu /home/ubuntu
+
+# Install Rust toolchain and Python environment
+COPY ${SCRIPT_DIR}/lib/devify-helper.sh /tmp/devify-helper.sh
+RUN chmod +x /tmp/devify-helper.sh && RUST_VERSION=${RUST_VERSION} UID=${UID} GID=${GID} /tmp/devify-helper.sh
+
+# Set up working directory and user
+WORKDIR /home/ubuntu
+USER ubuntu
+
+# Configure PATH for Rust and Python toolchains
+#ENV PATH="/usr/local/cargo/bin:/opt/dynamo/venv/bin:/home/ubuntu/.local/bin:\$PATH"
+
+CMD ["/bin/bash"]

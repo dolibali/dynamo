@@ -37,6 +37,7 @@ Convert a CI-built Docker image into a development-ready image.
 OPTIONS:
     -h, --help, --h              Show this help message and exit
     --no-latest-tag              Skip tagging the dev image as 'dynamo:latest-vllm-local-dev'
+    --pull                       Pull the base image from registry before building
 
 ARGUMENTS:
     ci-image-name                The name of the CI image to convert
@@ -61,6 +62,7 @@ EOF
 
 # Parse command line arguments
 LATEST_TAG=true
+PULL_IMAGE=false
 CI_BASE_IMAGE=""
 
 while [[ $# -gt 0 ]]; do
@@ -71,6 +73,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --no-latest-tag)
             LATEST_TAG=false
+            shift
+            ;;
+        --pull)
+            PULL_IMAGE=true
             shift
             ;;
         -*)
@@ -99,25 +105,26 @@ fi
 
 # Check if the image already has a -dev suffix
 if [[ "$CI_BASE_IMAGE" == *"-dev"* ]]; then
-    echo "Error: '$CI_BASE_IMAGE' already appears to be a dev image (contains '-dev')"
-    echo "This script is for converting CI images to dev images, not dev images to dev images"
+    echo "Error: '$CI_BASE_IMAGE' already appears to be a developer image (contains '-dev')"
+    echo "This script is for converting runtime CI images (without developer tools) into dev images"
     exit 1
 fi
 
-set -x
-# Strip host from URLs but keep the path for the dev image tag
-if [[ "$CI_BASE_IMAGE" == *":"* && "$CI_BASE_IMAGE" == *"/"* ]]; then
-    # Handle registry URLs (e.g., gitlab-master.nvidia.com:5005/dl/ai-dynamo/dynamo:latest)
-    # Extract path and tag, remove host (including port)
-    PATH_AND_TAG=$(echo "$CI_BASE_IMAGE" | sed 's/^[^/]*\///')
-    DEV_IMAGE="${PATH_AND_TAG}-dev"
-else
-    DEV_IMAGE="${CI_BASE_IMAGE}-dev"
+# Pull the base image if requested
+if [ "$PULL_IMAGE" = true ]; then
+    echo "Pulling base image '$CI_BASE_IMAGE' from registry..."
+    docker pull "$CI_BASE_IMAGE"
+    echo "Base image pulled successfully"
 fi
 
+set -x
+# Create dev image name by adding -local-dev suffix
+DEV_IMAGE="${CI_BASE_IMAGE}-local-dev"
+
 # Extract RUST_VERSION from Dockerfile.vllm to keep in sync
-SCRIPT_DIR="$(dirname "${BASH_SOURCE[0]}")"
-DOCKERFILE_PATH="$SCRIPT_DIR/../container/Dockerfile.vllm"
+# Get the directory where this script is located (relative to current working directory)
+REL_SCRIPT_DIR="$(dirname "${BASH_SOURCE[0]}")"
+DOCKERFILE_PATH="$REL_SCRIPT_DIR/../container/Dockerfile.vllm"
 
 if [ ! -f "$DOCKERFILE_PATH" ]; then
     echo "Error: Could not find $DOCKERFILE_PATH"
@@ -133,76 +140,41 @@ fi
 
 echo "Converting '$CI_BASE_IMAGE' to '$DEV_IMAGE' (Rust $RUST_VERSION)"
 
-# Create a temporary Dockerfile
+# Create a temporary Dockerfile from template
 TEMP_DOCKERFILE=$(mktemp)
 trap 'rm -f $TEMP_DOCKERFILE' EXIT
 
-cat > "$TEMP_DOCKERFILE" << EOF
-FROM $CI_BASE_IMAGE
+# Read the template and substitute variables
+TEMPLATE_PATH="$REL_SCRIPT_DIR/lib/Dockerfile.dev.template"
+if [ ! -f "$TEMPLATE_PATH" ]; then
+    echo "Error: Could not find template at $TEMPLATE_PATH"
+    exit 1
+fi
 
-# Install development tools and packages
-RUN apt-get update -y && \\
-DEBIAN_FRONTEND=noninteractive \\
-    apt-get install -y --no-install-recommends \\
-    # Build tools \\
-    git \\
-    wget \\
-    curl \\
-    jq \\
-    sudo \\
-    file \\
-    # Rust/C++ development \\
-    clang \\
-    libclang-dev \\
-    protobuf-compiler && \\
-rm -rf /var/lib/apt/lists/*
-
-# Install uv from the official Docker image
-# uv: Fast Python package installer and resolver
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
-
-# Create ubuntu user if it doesn't exist
-RUN if ! id ubuntu > /dev/null 2>&1; then \\
-        useradd -m -s /bin/bash ubuntu; \\
-    fi
-
-# Configure sudo for ubuntu user
-RUN echo "ubuntu ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/ubuntu && \\
-    chmod 440 /etc/sudoers.d/ubuntu
-
-# Copy and chmod. Run as the normal uid/gid of the user (not ubuntu) to make sure
-# the permissions are the same between the host and the container.
-COPY $SCRIPT_DIR/.devify-image-helper.sh /tmp/install-dev-tools.sh
-RUN chmod +x /tmp/install-dev-tools.sh && RUST_VERSION=$RUST_VERSION UID=$(id -u) GID=$(id -g) /tmp/install-dev-tools.sh
-
-# Set up development environment
-WORKDIR /home/ubuntu
-USER ubuntu
-
-# Add cargo paths and maturin paths to PATH
-ENV PATH="/usr/local/cargo/bin:/opt/dynamo/venv/bin:\$PATH"
-
-# Create necessary directories
-RUN mkdir -p /home/ubuntu/.cache/pre-commit
-
-# Set default shell
-CMD ["/bin/bash"]
-EOF
-
-set +x > /dev/null
+# Substitute variables in the template
+# Use '|' as delimiter to avoid conflicts with slashes in URLs
+sed -e "s|\${CI_BASE_IMAGE}|$CI_BASE_IMAGE|g" \
+    -e "s|\${SCRIPT_DIR}|$REL_SCRIPT_DIR|g" \
+    -e "s|\${RUST_VERSION}|$RUST_VERSION|g" \
+    -e "s|\${UID}|$(id -u)|g" \
+    -e "s|\${GID}|$(id -g)|g" \
+    "$TEMPLATE_PATH" > "$TEMP_DOCKERFILE"
 
 docker build -f "$TEMP_DOCKERFILE" -t "$DEV_IMAGE" .
 
 # Clean up dangling images
 docker image prune -f
 
+{ set +x; } 2>/dev/null
+
 # Tag as latest local dev image (unless --no-latest-tag is specified)
 if [ "$LATEST_TAG" = true ]; then
     LATEST_TAG_NAME="dynamo:latest-vllm-local-dev"
     docker tag "$DEV_IMAGE" "$LATEST_TAG_NAME"
-    echo "Created: $DEV_IMAGE and $LATEST_TAG_NAME"
+    echo "Created: $DEV_IMAGE"
+    echo "Created: $LATEST_TAG_NAME  (referred by devcontainer.json)"
 else
     echo "Created: $DEV_IMAGE"
 fi
 
-echo "Ready for use in devcontainer.json"
+echo "Now go to your IDE and go to [Dev Containers: Open Folder in Container]"

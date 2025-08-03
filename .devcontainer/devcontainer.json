@@ -74,6 +74,8 @@
         "HF_TOKEN": "${localEnv:HF_TOKEN}",
         "CARGO_HOME": "/home/ubuntu/dynamo/.build/.cargo",
         "RUSTUP_HOME": "/home/ubuntu/dynamo/.build/.rustup",
+        // User and rust-analyzer to share the same target directory so that there are no redundant builds
+        "CARGO_TARGET_DIR": "/home/ubuntu/dynamo/.build/target",
         // Override the default DYNAMO_HOME (/workspace)
         "DYNAMO_HOME": "/home/ubuntu/dynamo"
     },
@@ -90,12 +92,8 @@
 
         // By default, mount your host machine's Hugging Face cache directory to the container.
         // Comment this out if you don't want to use the host machine's Hugging Face cache directory.
-        "source=${localEnv:HOME}/.cache/huggingface,target=/home/ubuntu/.cache/huggingface,type=bind",
+        "source=${localEnv:HOME}/.cache/huggingface,target=/home/ubuntu/.cache/huggingface,type=bind"
         // But if you want to customize the HuggingFace cache directory, set the HF_HOME env var and then uncomment the following line:
         // "source=${localEnv:HF_HOME},target=/home/ubuntu/.cache/huggingface,type=bind", // Uncomment to enable HF Cache Mount. Make sure to set HF_HOME env var in you .bashrc
-
-        // Override the original /workspace folder from the container-- it's old. We do this
-        // so that users are not confused by the old /workspace content.
-        "source=${localWorkspaceFolder},target=/workspace,type=bind"
     ]
 }
