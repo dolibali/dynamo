@@ -39,6 +39,7 @@ OPTIONS:
     --no-latest-tag              Skip tagging the dev image as 'dynamo:latest-vllm-local-dev'
     --pull                       Pull the base image from registry before building
 
+
 ARGUMENTS:
     ci-image-name                The name of the CI image to convert
                                  (e.g. gitlab-master.nvidia.com:5005/dl/ai-dynamo/dynamo:66231cf0977716a60dc082c344f7e81a245929f3-32632154-vllm-amd64-dev)
@@ -79,6 +80,7 @@ while [[ $# -gt 0 ]]; do
             PULL_IMAGE=true
             shift
             ;;
+
         -*)
             echo "Unknown option: $1"
             echo "Use '$0 --help' for usage information"
@@ -117,7 +119,6 @@ if [ "$PULL_IMAGE" = true ]; then
     echo "Base image pulled successfully"
 fi
 
-set -x
 # Create dev image name by adding -local-dev suffix
 DEV_IMAGE="${CI_BASE_IMAGE}-local-dev"
 
@@ -145,7 +146,7 @@ TEMP_DOCKERFILE=$(mktemp)
 trap 'rm -f $TEMP_DOCKERFILE' EXIT
 
 # Read the template and substitute variables
-TEMPLATE_PATH="$REL_SCRIPT_DIR/lib/Dockerfile.dev.template"
+TEMPLATE_PATH="$REL_SCRIPT_DIR/lib/Dockerfile.devify.template"
 if [ ! -f "$TEMPLATE_PATH" ]; then
     echo "Error: Could not find template at $TEMPLATE_PATH"
     exit 1
@@ -160,7 +161,11 @@ sed -e "s|\${CI_BASE_IMAGE}|$CI_BASE_IMAGE|g" \
     -e "s|\${GID}|$(id -g)|g" \
     "$TEMPLATE_PATH" > "$TEMP_DOCKERFILE"
 
+set -x
+
 docker build -f "$TEMP_DOCKERFILE" -t "$DEV_IMAGE" .
+
+
 
 # Clean up dangling images
 docker image prune -f

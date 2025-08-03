@@ -28,6 +28,15 @@ Before you begin, ensure you have the following installed:
 - Appropriate NVIDIA drivers (compatible with CUDA 12.8+)
 - For models that require authentication, set your Hugging Face token env var `HF_TOKEN` in your local startup (.bashrc, .zshrc or .profile file). Many public models do not require this token.
 
+### Required Files and Directories
+
+The following files and directories are required on your host system for the devcontainer to work properly:
+
+- **`.gitconfig`**: Must exist in your home directory (`~/.gitconfig`). This file is mounted into the container for Git configuration.
+- **`~/.cache/huggingface`**: This directory is mounted into the container for Hugging Face model caching. If it doesn't exist, it will be created automatically.
+
+If these files/directories are missing, you may encounter Docker mount errors when starting the devcontainer.
+
 ## Quick Start Guide
 
 Follow these steps to get your NVIDIA Dynamo development environment up and running:
@@ -181,18 +190,21 @@ git config --local gpg.program gpg1
 
 ### SSH Keys for Git Operations
 
-SSH keys need to be loaded in your SSH agent to work properly in the container. Can check out [VSCode docs](https://code.visualstudio.com/remote/advancedcontainers/sharing-git-credentials) for more details.
+To use `git push` commands in the devcontainer, you need SSH keys set up inside the container. This is not done automatically for security reasons - it's up to you to decide whether you want to copy your SSH keys from the host.
 
+#### Manual SSH Key Setup
 ```bash
-# In devcontainer, Check if your keys are loaded in the agent
-ssh-add -l
+# Copy SSH keys from host to container (run from host)
+docker cp ~/.ssh/id_rsa <container_id>:/home/ubuntu/.ssh/
+docker cp ~/.ssh/id_rsa.pub <container_id>:/home/ubuntu/.ssh/
 
-# On local host, if your key isn't listed, add it
-eval "$(ssh-agent)"  # Start the agent if not running
-ssh-add ~/.ssh/id_rsa
+# Set proper permissions (run inside container)
+chmod 600 ~/.ssh/id_rsa
+chmod 644 ~/.ssh/id_rsa.pub
 ```
 
-Verify access by running `ssh -T git@github.com` in both host and container.
+
+Test the connection with: `ssh -T git@github.com`
 
 ## Troubleshooting
 
@@ -208,6 +220,17 @@ Note: If both `~/.bash_profile` and `~/.profile` exist, bash will only read `~/.
 
 See VS Code Dev Containers [documentation](https://code.visualstudio.com/docs/devcontainers/containers) for more details.
 
+
+### Build Issues
+
+If you encounter build errors or strange compilation issues, try running `cargo clean` to clear the build cache and rebuild from scratch.
+
+If `cargo clean` doesn't resolve the issue, it is possible that some of the files were created by root (using the `run.sh` script). You can manually remove the build target by going to your host (outside the container), and remove the target:
+
+```bash
+sudo rm -rf <your dynamo path on the host machine>/.build/target
+```
+
 ### Volume Corruption Issues
 
 If you encounter strange errors (like `postCreateCommand` failing with exit code 1), your Docker volumes may be corrupted.
@@ -218,11 +241,12 @@ If you encounter strange errors (like `postCreateCommand` failing with exit code
 # Remove Dynamo volumes that are specified in devcontainer.json (may be corrupted)
 docker volume rm dynamo-bashhistory dynamo-precommit-cache
 
-# Or remove all volumes (use with caution)
-docker volume prune
+# Or remove all volumes (use with caution).
+docker rm -f <your running container(s)>
+docker volume prune -f
 ```
 
-**Note:** This resets bash history and pre-commit cache, but preserves your source code.
+**Note:** This resets bash history and pre-commit cache.
 
 **Volume Mounts in devcontainer.json:**
 - `dynamo-bashhistory` → `/home/ubuntu/.commandhistory` (bash history)
@@ -240,44 +264,6 @@ sudo chown -R <user>:<user> .
 
 This fixes ownership when files are created with different user IDs between the host and container.
 
-### Build Issues
-
-If you encounter build errors or strange compilation issues, try running `cargo clean` to clear the build cache and rebuild from scratch.
-
-If `cargo clean` doesn't resolve the issue, it is possible that some of the files were created by root (using the `run.sh` script). You can manually remove the build target by going to your host (outside the container), and remove the target:
-
-```bash
-sudo rm -rf $HOME/dynamo/.build/target
-```
-
-### Devcontainer Changes Not Being Picked Up
-
-If you've made changes to `devcontainer.json`, `post-create.sh`, or other devcontainer-related files but they're not being applied when you rebuild the container, the changes may be cached.
-
-**Solution: Force Devcontainer Rebuild**
-
-1. **Rebuild Container (Recommended):**
-   In VS Code or Cursor Command Palette (Ctrl+Shift+P):
-   *Dev Containers: Rebuild Container*
-
-2. **If that doesn't work, rebuild without cache:**
-   In VS Code or Cursor Command Palette (Ctrl+Shift+P):
-   *Dev Containers: Rebuild Without Cache and Reopen Container*
-
-3. **For persistent issues, manually remove the devcontainer image:**
-   ```bash
-   # List devcontainer images
-   docker images | grep devcontainer
-
-   # And remove all VS Code devcontainer images (more thorough)
-   docker images | grep "^vsc-" | awk '{print $3}' | xargs docker rmi
-
-   # Then rebuild in VS Code
-   Dev Containers: Rebuild Container
-   ```
-
-**Note:** The "Rebuild Container Without Cache and Reopen Container" option is the most thorough and will ensure all your changes are applied, but it takes longer as it rebuilds everything from scratch.
-
 ### Container Starts But Immediately Stops
 
 If you see errors like "container is not running" or "An error occurred setting up the container" in the devcontainer logs, the container is starting but then crashing immediately.
@@ -291,7 +277,7 @@ If you see errors like "container is not running" or "An error occurred setting 
 
    # If missing, build the dev image first
    cd .devcontainer
-   ./build-dev-image.sh <ci-image-name>
+   ./devify-image.sh <ci-image-name>
    ```
 
 2. **Container startup failure:**
@@ -321,3 +307,32 @@ If you see errors like "container is not running" or "An error occurred setting 
    ```
   Then rebuild without cache. In VS Code or Cursor command:
   *Dev Containers: Rebuild Without Cache and Reopen in Container*
+
+
+### devcontainer.json Changes Not Being Picked Up
+
+If you've made changes to `devcontainer.json`, `post-create.sh`, or other devcontainer-related files but they're not being applied when you rebuild the container, the changes may be cached.
+
+**Solution: Force Devcontainer Rebuild**
+
+1. **Rebuild Container (Recommended):**
+   In VS Code or Cursor Command Palette (Ctrl+Shift+P):
+   *Dev Containers: Rebuild Container*
+
+2. **If that doesn't work, rebuild without cache:**
+   In VS Code or Cursor Command Palette (Ctrl+Shift+P):
+   *Dev Containers: Rebuild Without Cache and Reopen Container*
+
+3. **For persistent issues, manually remove the devcontainer image:**
+   ```bash
+   # List devcontainer images
+   docker images | grep devcontainer
+
+   # And remove all VS Code devcontainer images (more thorough)
+   docker images | grep "^vsc-" | awk '{print $3}' | xargs docker rmi
+
+   # Then rebuild in VS Code
+   Dev Containers: Rebuild Container
+   ```
+
+**Note:** The "Rebuild Container Without Cache and Reopen Container" option is the most thorough and will ensure all your changes are applied, but it takes longer as it rebuilds everything from scratch.
