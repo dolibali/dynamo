@@ -5,6 +5,7 @@ import asyncio
 import logging
 import signal
 import sys
+import os
 
 import uvloop
 from tensorrt_llm import SamplingParams
@@ -20,7 +21,7 @@ from dynamo.llm import (
 )
 from dynamo.runtime import DistributedRuntime, dynamo_worker
 from dynamo.runtime.logging import configure_dynamo_logging
-from dynamo.trtllm.utils.request_handlers.handlers import (
+from dynamo.trtllm.request_handlers.handlers import (
     RequestHandlerConfig,
     RequestHandlerFactory,
 )
@@ -36,12 +37,18 @@ from dynamo.verifier.utils.api_drafter import DynamoAPIDrafter
 DEFAULT_KV_EVENT_BUFFER_MAX_SIZE = 1024
 
 configure_dynamo_logging()
+# TODO: remove this
+logging.getLogger().setLevel(logging.WARNING)
 
 
 async def graceful_shutdown(runtime):
     logging.info("Received shutdown signal, shutting down DistributedRuntime")
+    pid = os.getpid()
+    print(f"[VERIFIER, PID: {pid}]    Received shutdown signal, shutting down DistributedRuntime")
     runtime.shutdown()
     logging.info("DistributedRuntime shutdown complete")
+    pid = os.getpid()
+    print(f"[VERIFIER, PID: {pid}]    DistributedRuntime shutdown complete")
 
 
 @dynamo_worker(static=False)
@@ -55,7 +62,7 @@ async def worker(runtime: DistributedRuntime):
 
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, signal_handler)
-
+    
     logging.info("Signal handlers set up for graceful shutdown")
 
     config = cmd_line_args()
@@ -67,6 +74,8 @@ async def init(runtime: DistributedRuntime, config: Config):
     Instantiate and serve
     """
     logging.info(f"Initializing the worker with config: {config}")
+    pid = os.getpid()
+    print(f"\n[VERIFIER, PID: {pid}]    Initializing the worker\n")
 
     next_client = None
     if config.next_endpoint:
@@ -146,6 +155,8 @@ async def init(runtime: DistributedRuntime, config: Config):
 
     logging.info(f"TensorRT-LLM engine args: {arg_map}")
     engine_args = arg_map
+    pid = os.getpid()
+    print(f"\n[VERIFIER, PID: {pid}]    TensorRT-LLM engine args: {engine_args}\n")
 
     # Populate default sampling params from the model
     tokenizer = tokenizer_factory(arg_map["model"])
@@ -191,12 +202,11 @@ async def init(runtime: DistributedRuntime, config: Config):
                 config.kv_block_size,
             ) as publisher:
                 handler_config.publisher = publisher
-                handler = RequestHandlerFactory().get_request_handler(handler_config)
-
-                await endpoint.serve_endpoint(lambda req: handler.generate(req, True))
+                handler = RequestHandlerFactory().get_request_handler(handler_config)                 
+                await endpoint.serve_endpoint(lambda req : handler.generate(req))
         else:
             handler = RequestHandlerFactory().get_request_handler(handler_config)
-            await endpoint.serve_endpoint(lambda req: handler.generate(req, True))
+            await endpoint.serve_endpoint(lambda req : handler.generate(req))
 
 
 def main():

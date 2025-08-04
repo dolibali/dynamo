@@ -14,7 +14,7 @@ from tensorrt_llm.llmapi.tokenizer import tokenizer_factory
 from dynamo.llm import get_tensorrtllm_engine, get_tensorrtllm_publisher
 from dynamo.runtime import DistributedRuntime, dynamo_worker
 from dynamo.runtime.logging import configure_dynamo_logging
-from dynamo.trtllm.utils.request_handlers.handlers import (
+from dynamo.trtllm.request_handlers.handlers import (
     RequestHandlerConfig,
     RequestHandlerFactory,
 )
@@ -29,6 +29,8 @@ from dynamo.trtllm.utils.trtllm_utils import (
 DEFAULT_KV_EVENT_BUFFER_MAX_SIZE = 1024
 
 configure_dynamo_logging()
+# TODO: remove this
+logging.getLogger().setLevel(logging.WARNING)
 
 
 async def graceful_shutdown(runtime):

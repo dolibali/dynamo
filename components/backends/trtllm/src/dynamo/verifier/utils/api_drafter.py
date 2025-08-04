@@ -82,6 +82,8 @@ class DynamoAPIDrafter(APIDrafter):
                 "sampling_options": {},
                 "stop_conditions": {
                     "max_tokens": self.max_draft_len,
+                    "ignore_eos": False,
+                    "min_tokens": 0,
                 },
             }
 
