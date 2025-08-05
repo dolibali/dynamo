@@ -30,11 +30,10 @@ speculative_config:
 
 kv_cache_config:
   free_gpu_memory_fraction: 0.5
-  enable_block_reuse: true # true when target and draft are same kv dtype
+  enable_block_reuse: false # true when target and draft are same kv dtype
 
 cuda_graph_config:
   padding_enabled: true
   max_batch_size: 8
-  dtype: fp8
 
 print_iter_log: true
